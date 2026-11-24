@@ -1,0 +1,235 @@
+
+/*
+  Motor DC 12V + L298N + Encoder
+  Arduino UNO
+
+  COMANDOS:
+  A = Adelante
+  R = Reversa
+  P = Parar
+  I = Iniciar
+
+  ENCODER:
+  Amarillo = Canal A (pin 3)
+  Verde = Canal B (sin conectar)
+
+  IMPORTANTE:
+  Configurar PULSOS_POR_VUELTA después de calibrar.
+*/
+
+const int ENA = 5;
+const int IN1 = 10;
+const int IN2 = 11;
+
+const int ENCODER_A = 3;
+
+// Cambiar después de conocer los pulsos por vuelta
+const float PULSOS_POR_VUELTA = 100.0;
+
+int velocidad = 180;
+
+char ultimaDireccion = 'A';
+bool motorActivo = false;
+
+// Variables del encoder
+volatile unsigned long pulsos = 0;
+
+unsigned long tiempoAnterior = 0;
+unsigned long pulsosAnteriores = 0;
+
+float rpmActual = 0;
+float rpmAnterior = 0;
+
+const unsigned long INTERVALO = 500;
+
+// Interrupción del encoder
+void contarPulso() {
+  pulsos++;
+}
+
+void setup() {
+
+  pinMode(ENA, OUTPUT);
+  pinMode(IN1, OUTPUT);
+  pinMode(IN2, OUTPUT);
+
+  pinMode(ENCODER_A, INPUT_PULLUP);
+
+  attachInterrupt(
+    digitalPinToInterrupt(ENCODER_A),
+    contarPulso,
+    RISING
+  );
+
+  Serial.begin(9600);
+
+  detenerMotor();
+
+  tiempoAnterior = millis();
+
+  Serial.println("CONTROL DE MOTOR LISTO");
+  Serial.println("----------------------");
+  Serial.println("A = Adelante");
+  Serial.println("R = Reversa");
+  Serial.println("P = Parar");
+  Serial.println("I = Iniciar");
+  Serial.println("----------------------");
+}
+
+void loop() {
+
+  // Leer comandos del Monitor Serie
+  if (Serial.available() > 0) {
+
+    char comando = Serial.read();
+
+    if (comando == '\n' || comando == '\r') {
+      // Ignorar saltos de linea
+    }
+
+    else {
+
+      switch (comando) {
+
+        case 'A':
+        case 'a':
+
+          ultimaDireccion = 'A';
+          motorActivo = true;
+
+          moverAdelante();
+
+          Serial.println("Motor: ADELANTE");
+          break;
+
+        case 'R':
+        case 'r':
+
+          ultimaDireccion = 'R';
+          motorActivo = true;
+
+          moverReversa();
+
+          Serial.println("Motor: REVERSA");
+          break;
+
+        case 'P':
+        case 'p':
+
+          motorActivo = false;
+          detenerMotor();
+
+          Serial.println("Motor DETENIDO");
+          break;
+
+        case 'I':
+        case 'i':
+
+          motorActivo = true;
+
+          if (ultimaDireccion == 'A') {
+            moverAdelante();
+          }
+          else {
+            moverReversa();
+          }
+
+          Serial.println("Motor INICIADO");
+          break;
+      }
+    }
+  }
+
+  // Medicion de RPM cada 500 ms
+  unsigned long tiempoActual = millis();
+
+  if (tiempoActual - tiempoAnterior >= INTERVALO) {
+
+    unsigned long pulsosActuales;
+
+    noInterrupts();
+    pulsosActuales = pulsos;
+    interrupts();
+
+    unsigned long diferenciaPulsos =
+      pulsosActuales - pulsosAnteriores;
+
+    rpmActual =
+      (diferenciaPulsos * 60000.0) /
+      (PULSOS_POR_VUELTA * INTERVALO);
+
+    // Mostrar resultados
+    Serial.println("----------------------");
+
+    Serial.print("Direccion: ");
+    Serial.println(motorActivo ?
+      (ultimaDireccion == 'A' ? "ADELANTE" : "REVERSA")
+      : "DETENIDO");
+
+    Serial.print("PWM: ");
+    Serial.println(motorActivo ? velocidad : 0);
+
+    Serial.print("RPM actuales: ");
+    Serial.println(rpmActual, 1);
+
+    Serial.print("RPM anteriores: ");
+    Serial.println(rpmAnterior, 1);
+
+    float cambio = rpmActual - rpmAnterior;
+
+    Serial.print("Cambio: ");
+
+    if (cambio > 0) {
+      Serial.print("+");
+    }
+
+    Serial.print(cambio, 1);
+    Serial.println(" RPM");
+
+    Serial.print("Tendencia: ");
+
+    if (cambio > 1) {
+      Serial.println("AUMENTANDO");
+    }
+    else if (cambio < -1) {
+      Serial.println("DISMINUYENDO");
+    }
+    else {
+      Serial.println("ESTABLE");
+    }
+
+    Serial.print("Pulsos acumulados: ");
+    Serial.println(pulsosActuales);
+
+    // Actualizar valores anteriores
+    rpmAnterior = rpmActual;
+    pulsosAnteriores = pulsosActuales;
+    tiempoAnterior = tiempoActual;
+  }
+}
+
+// Funciones del motor
+
+void moverAdelante() {
+
+  digitalWrite(IN1, HIGH);
+  digitalWrite(IN2, LOW);
+
+  analogWrite(ENA, velocidad);
+}
+
+void moverReversa() {
+
+  digitalWrite(IN1, LOW);
+  digitalWrite(IN2, HIGH);
+
+  analogWrite(ENA, velocidad);
+}
+
+void detenerMotor() {
+
+  analogWrite(ENA, 0);
+
+  digitalWrite(IN1, LOW);
+  digitalWrite(IN2, LOW);
+}
